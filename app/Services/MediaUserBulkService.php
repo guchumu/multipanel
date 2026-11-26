@@ -194,7 +194,8 @@ final class MediaUserBulkService
                         $existingUser = MediaUser::find((int) $existing['id']);
                         if ($existingUser !== null) {
                             $needsProvision = trim((string) ($existingUser->external_id ?? '')) === '';
-                            // Jellyfin: si no hay contraseña guardada, regenerar acceso.
+                            // Jellyfin sin pass guardada → (re)aprovisionar.
+                            // provisionJellyfin valida si el external_id es de Plex u otro servidor.
                             if ($isJellyfin && !$needsProvision) {
                                 $plain = $this->provisioning->revealJellyfinPassword($existingUser);
                                 $needsProvision = $plain === null || $plain === '';

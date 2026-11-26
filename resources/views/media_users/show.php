@@ -388,13 +388,17 @@ ob_start();
                     <div class="col-md-6">
                         <label class="form-label small mb-1">Contraseña</label>
                         <div class="input-group input-group-sm">
-                            <input type="password" id="jellyfinPassword" class="form-control" value="<?= e($jellyfinPassword ?? '') ?>" readonly placeholder="<?= ($jellyfinPassword ?? '') === '' ? 'Sin contraseña guardada' : '' ?>">
-                            <button type="button" class="btn btn-outline-secondary" id="btnRevealJellyfinPassword" title="Mostrar/ocultar" <?= ($jellyfinPassword ?? '') === '' ? 'disabled' : '' ?>><i class="bi bi-eye"></i></button>
+                            <input type="text" id="jellyfinPassword" class="form-control" value="<?= e($jellyfinPassword ?? '') ?>" placeholder="Escribe una o pulsa Regenerar" autocomplete="off" spellcheck="false">
+                            <button type="button" class="btn btn-outline-secondary" id="btnRevealJellyfinPassword" title="Mostrar/ocultar"><i class="bi bi-eye"></i></button>
                             <button type="button" class="btn btn-outline-secondary" id="btnCopyJellyfinPassword" title="Copiar contraseña" <?= ($jellyfinPassword ?? '') === '' ? 'disabled' : '' ?>><i class="bi bi-clipboard"></i></button>
                         </div>
+                        <div class="form-text">Puedes editarla a mano y pulsar «Aplicar esta contraseña».</div>
                     </div>
                 </div>
                 <div class="d-flex flex-wrap gap-2 my-3">
+                    <button type="button" class="btn btn-sm btn-primary" id="btnSetJellyfinPassword">
+                        <i class="bi bi-check2 me-1"></i>Aplicar esta contraseña
+                    </button>
                     <button type="button" class="btn btn-sm btn-outline-warning" id="btnRegenJellyfinPassword">
                         <i class="bi bi-arrow-repeat me-1"></i>Regenerar contraseña
                     </button>
@@ -410,7 +414,7 @@ ob_start();
                 </div>
                 <label class="form-label small mb-1">Texto para enviar al cliente</label>
                 <textarea id="jellyfinCredentialsText" class="form-control form-control-sm" rows="5" readonly><?= e($credentialsText ?? '') ?></textarea>
-                <p class="small text-muted mb-0 mt-2">La contraseña se guarda cifrada con APP_KEY. Tras regenerar, se actualiza también en Jellyfin.</p>
+                <p class="small text-muted mb-0 mt-2">Se guarda cifrada y se aplica en Jellyfin. Si el usuario venía de Plex, el panel corrige el ID remoto automáticamente.</p>
             </div>
             <?php endif; ?>
         </div>

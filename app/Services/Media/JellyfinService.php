@@ -570,8 +570,38 @@ final class JellyfinService
         return null;
     }
 
+    public function userExists(string $userId): bool
+    {
+        $userId = trim($userId);
+        if ($userId === '') {
+            return false;
+        }
+
+        try {
+            $response = $this->client->get("/Users/{$userId}", [
+                'headers' => $this->authHeaders(),
+                'http_errors' => false,
+            ]);
+            $code = $response->getStatusCode();
+            if ($code < 200 || $code >= 300) {
+                return false;
+            }
+            $data = json_decode($response->getBody()->getContents(), true);
+
+            return is_array($data) && trim((string) ($data['Id'] ?? '')) !== '';
+        } catch (GuzzleException $e) {
+            Logger::error('Jellyfin userExists failed', [
+                'user_id' => $userId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
     /**
-     * Cambia la contraseña de un usuario (API key de admin; CurrentPw vacío).
+     * Cambia la contraseña de un usuario (API key de admin).
+     * Si falla el set directo, hace ResetPassword y vuelve a aplicar NewPw.
      */
     public function updateUserPassword(string $userId, string $newPassword): bool
     {
@@ -581,17 +611,51 @@ final class JellyfinService
             return false;
         }
 
+        if ($this->postUserPassword($userId, [
+            'Id' => $userId,
+            'CurrentPw' => '',
+            'NewPw' => $newPassword,
+        ])) {
+            return true;
+        }
+
+        // Flujo clásico Jellyfin: reset → set con CurrentPw vacío.
+        if (!$this->postUserPassword($userId, [
+            'Id' => $userId,
+            'ResetPassword' => true,
+        ])) {
+            return false;
+        }
+
+        return $this->postUserPassword($userId, [
+            'Id' => $userId,
+            'CurrentPw' => '',
+            'NewPw' => $newPassword,
+        ]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private function postUserPassword(string $userId, array $body): bool
+    {
         try {
-            $this->client->post("/Users/{$userId}/Password", [
+            $response = $this->client->post("/Users/{$userId}/Password", [
                 'headers' => $this->authHeaders(),
-                'json' => [
-                    'Id' => $userId,
-                    'CurrentPw' => '',
-                    'NewPw' => $newPassword,
-                ],
+                'http_errors' => false,
+                'json' => $body,
+            ]);
+            $code = $response->getStatusCode();
+            if ($code >= 200 && $code < 300) {
+                return true;
+            }
+
+            Logger::error('Jellyfin update password HTTP error', [
+                'user_id' => $userId,
+                'http' => $code,
+                'body' => substr($response->getBody()->getContents(), 0, 300),
+                'reset' => !empty($body['ResetPassword']),
             ]);
 
-            return true;
+            return false;
         } catch (GuzzleException $e) {
             Logger::error('Jellyfin update password failed', [
                 'user_id' => $userId,

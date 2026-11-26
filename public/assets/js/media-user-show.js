@@ -582,20 +582,30 @@
         if (userInput && username) userInput.value = username;
         if (passInput) {
             passInput.value = password || '';
-            passInput.type = 'password';
         }
         if (textArea && typeof text === 'string') textArea.value = text;
         const hasPass = !!(password && String(password).length);
-        ['btnRevealJellyfinPassword', 'btnCopyJellyfinPassword', 'btnCopyJellyfinCredentials'].forEach((id) => {
+        ['btnCopyJellyfinPassword', 'btnCopyJellyfinCredentials'].forEach((id) => {
             const el = document.getElementById(id);
             if (el) el.disabled = !hasPass;
         });
     }
 
+    async function pushJellyfinPassword(customPassword) {
+        const payload = customPassword ? { password: customPassword } : {};
+        const data = await post(`/media-users/${uuid}/jellyfin-password/regenerate`, payload);
+        if (data.success === false || !data.__httpOk) {
+            throw new Error(data.message || data.error || 'Error');
+        }
+        applyJellyfinCredentials(data.username, data.password, data.credentials_text || '');
+        return data;
+    }
+
     document.getElementById('btnRevealJellyfinPassword')?.addEventListener('click', () => {
         const input = document.getElementById('jellyfinPassword');
         if (!input) return;
-        input.type = input.type === 'password' ? 'text' : 'password';
+        // Campo editable: alternar type por si en algún momento está en password.
+        input.type = input.type === 'password' ? 'text' : (input.type === 'text' ? 'password' : 'text');
     });
 
     document.getElementById('btnCopyJellyfinUser')?.addEventListener('click', () => {
@@ -610,6 +620,32 @@
         copyText(document.getElementById('jellyfinCredentialsText')?.value || '', 'Mensaje copiado');
     });
 
+    document.getElementById('btnSetJellyfinPassword')?.addEventListener('click', async () => {
+        const password = (document.getElementById('jellyfinPassword')?.value || '').trim();
+        if (password.length < 4) {
+            toast('Escribe una contraseña de al menos 4 caracteres');
+            return;
+        }
+        if (!confirm('¿Aplicar esta contraseña en Jellyfin?')) return;
+        const btn = document.getElementById('btnSetJellyfinPassword');
+        const original = btn?.innerHTML;
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Aplicando…';
+        }
+        try {
+            const data = await pushJellyfinPassword(password);
+            toast(data.message || 'Contraseña aplicada');
+        } catch (err) {
+            toast(err.message || 'No se pudo aplicar');
+        } finally {
+            if (btn && original) {
+                btn.disabled = false;
+                btn.innerHTML = original;
+            }
+        }
+    });
+
     document.getElementById('btnRegenJellyfinPassword')?.addEventListener('click', async () => {
         if (!confirm('¿Regenerar la contraseña en Jellyfin? La anterior dejará de funcionar.')) return;
         const btn = document.getElementById('btnRegenJellyfinPassword');
@@ -619,11 +655,7 @@
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Regenerando…';
         }
         try {
-            const data = await post(`/media-users/${uuid}/jellyfin-password/regenerate`);
-            if (data.success === false || !data.__httpOk) {
-                throw new Error(data.message || data.error || 'Error');
-            }
-            applyJellyfinCredentials(data.username, data.password, data.credentials_text || '');
+            const data = await pushJellyfinPassword(null);
             toast(data.message || 'Contraseña regenerada');
         } catch (err) {
             toast(err.message || 'No se pudo regenerar');

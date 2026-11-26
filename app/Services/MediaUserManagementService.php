@@ -177,14 +177,34 @@ final class MediaUserManagementService
             $serverId = null;
         }
 
-        $old = ['server_id' => $user->server_id];
+        $oldServer = !empty($user->server_id) ? Server::find((int) $user->server_id) : null;
+        $newServer = $serverId !== null ? Server::find($serverId) : null;
+        $typeChanged = ($oldServer?->type ?? null) !== ($newServer?->type ?? null);
+
+        $old = ['server_id' => $user->server_id, 'external_id' => $user->external_id];
         $user->server_id = $serverId;
+        // Al cambiar de Plex↔Jellyfin el external_id del otro sistema no sirve
+        // (rompe regenerar contraseña / sync). Se limpia para reaprovisionar.
+        if ($typeChanged) {
+            $user->external_id = null;
+            $user->on_server = null;
+            if (($newServer?->type ?? '') !== 'jellyfin') {
+                $user->jellyfin_password_encrypted = null;
+            }
+        }
         $user->save();
-        AuditService::log('media_user.server_updated', 'media_user', (int) $user->id, $old, ['server_id' => $serverId]);
+        AuditService::log('media_user.server_updated', 'media_user', (int) $user->id, $old, [
+            'server_id' => $serverId,
+            'external_id_cleared' => $typeChanged,
+        ]);
 
         return [
             'success' => true,
-            'message' => $serverId ? 'Servidor asignado.' : 'Servidor quitado del panel (no borra en Plex/Jellyfin).',
+            'message' => $serverId
+                ? ($typeChanged
+                    ? 'Servidor asignado (tipo distinto: se limpió el ID remoto; regenera acceso Jellyfin si aplica).'
+                    : 'Servidor asignado.')
+                : 'Servidor quitado del panel (no borra en Plex/Jellyfin).',
             'server_id' => $serverId,
         ];
     }

@@ -950,14 +950,23 @@ class MediaUserController extends Controller
             return $this->json(['success' => false, 'message' => 'Este usuario no está en un servidor Jellyfin.'], 422);
         }
 
-        $result = $this->provisioning->regenerateJellyfinPassword($user, $server);
+        $custom = trim((string) ($request->input('password') ?? ''));
+        $result = $this->provisioning->regenerateJellyfinPassword(
+            $user,
+            $server,
+            $custom !== '' ? $custom : null
+        );
         if (!empty($result['success']) && !empty($result['password'])) {
             $result['credentials_text'] = $this->provisioning->credentialsShareText(
                 $user,
                 $server,
                 (string) $result['password']
             );
-            $this->audit->log('media_user.jellyfin_password_regenerated', 'media_user', (int) $user->id);
+            $this->audit->log(
+                $custom !== '' ? 'media_user.jellyfin_password_set' : 'media_user.jellyfin_password_regenerated',
+                'media_user',
+                (int) $user->id
+            );
         }
 
         return $this->json($result, !empty($result['success']) ? 200 : 422);
