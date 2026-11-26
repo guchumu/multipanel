@@ -328,6 +328,10 @@ class MediaUserController extends Controller
         }
 
         $this->mediaUsers->ensureJellyfinPasswordColumn();
+        $this->mediaUsers->ensureDualAccessColumns();
+
+        $accessService = new \App\Services\MediaUserAccessService();
+        $accessState = $accessService->state($user);
 
         $server = null;
         $serverType = null;
@@ -337,6 +341,10 @@ class MediaUserController extends Controller
                 $user->server_name = $server->name;
                 $serverType = (string) $server->type;
             }
+        }
+        $jellyfinServer = $accessState['jellyfin_server'];
+        if ($jellyfinServer !== null && $serverType === null) {
+            $serverType = 'jellyfin';
         }
 
         $nowPlaying = [];
@@ -364,10 +372,11 @@ class MediaUserController extends Controller
 
         $jellyfinPassword = null;
         $credentialsText = null;
-        if ($serverType === 'jellyfin') {
+        $hasJellyfinAccess = !empty($accessState['jellyfin_enabled']);
+        if ($hasJellyfinAccess && $jellyfinServer !== null) {
             $jellyfinPassword = $this->provisioning->revealJellyfinPassword($user);
-            if ($jellyfinPassword !== null && $server !== null) {
-                $credentialsText = $this->provisioning->credentialsShareText($user, $server, $jellyfinPassword);
+            if ($jellyfinPassword !== null) {
+                $credentialsText = $this->provisioning->credentialsShareText($user, $jellyfinServer, $jellyfinPassword);
             }
         }
 
@@ -378,8 +387,8 @@ class MediaUserController extends Controller
             }
             if (!empty($flashCredentials['text'])) {
                 $credentialsText = (string) $flashCredentials['text'];
-            } elseif ($jellyfinPassword !== null && $server !== null) {
-                $credentialsText = $this->provisioning->credentialsShareText($user, $server, $jellyfinPassword);
+            } elseif ($jellyfinPassword !== null && $jellyfinServer !== null) {
+                $credentialsText = $this->provisioning->credentialsShareText($user, $jellyfinServer, $jellyfinPassword);
             }
         }
 
@@ -388,6 +397,8 @@ class MediaUserController extends Controller
             // Must not be named "user": AuthMiddleware shares auth $user for the layout/navbar.
             'mediaUser' => $user,
             'serverType' => $serverType,
+            'accessState' => $accessState,
+            'hasJellyfinAccess' => $hasJellyfinAccess,
             'jellyfinPassword' => $jellyfinPassword,
             'credentialsText' => $credentialsText,
             'timeline' => $this->activity->timeline((int) $user->id),
@@ -945,17 +956,37 @@ class MediaUserController extends Controller
             return $this->json(['success' => false, 'message' => 'Usuario no encontrado'], 404);
         }
 
-        $server = $user->server_id ? Server::find((int) $user->server_id) : null;
-        if ($server === null || $server->type !== 'jellyfin') {
-            return $this->json(['success' => false, 'message' => 'Este usuario no está en un servidor Jellyfin.'], 422);
+        $this->mediaUsers->ensureDualAccessColumns();
+        $access = new \App\Services\MediaUserAccessService();
+        $server = $access->jellyfinServer($user);
+        if ($server === null) {
+            return $this->json(['success' => false, 'message' => 'Este usuario no tiene Jellyfin activo. Actívalo en Acceso a servicios.'], 422);
         }
 
+        // Si Jellyfin es secundario, provision usa jellyfin_external_id vía external temporal.
         $custom = trim((string) ($request->input('password') ?? ''));
+        $primary = !empty($user->server_id) ? Server::find((int) $user->server_id) : null;
+        $isSecondary = $primary !== null && $primary->type === 'plex';
+
+        $savedExternal = $user->external_id;
+        $savedServerId = $user->server_id;
+        if ($isSecondary) {
+            $user->external_id = trim((string) ($user->jellyfin_external_id ?? '')) ?: null;
+        }
+
         $result = $this->provisioning->regenerateJellyfinPassword(
             $user,
             $server,
             $custom !== '' ? $custom : null
         );
+
+        if ($isSecondary) {
+            $user->jellyfin_external_id = trim((string) ($user->external_id ?? '')) ?: null;
+            $user->external_id = $savedExternal;
+            $user->server_id = $savedServerId;
+            $user->save();
+        }
+
         if (!empty($result['success']) && !empty($result['password'])) {
             $result['credentials_text'] = $this->provisioning->credentialsShareText(
                 $user,
@@ -979,9 +1010,10 @@ class MediaUserController extends Controller
             return $this->json(['success' => false, 'message' => 'Usuario no encontrado'], 404);
         }
 
-        $server = $user->server_id ? Server::find((int) $user->server_id) : null;
-        if ($server === null || $server->type !== 'jellyfin') {
-            return $this->json(['success' => false, 'message' => 'Este usuario no está en un servidor Jellyfin.'], 422);
+        $access = new \App\Services\MediaUserAccessService();
+        $server = $access->jellyfinServer($user);
+        if ($server === null) {
+            return $this->json(['success' => false, 'message' => 'Este usuario no tiene Jellyfin activo.'], 422);
         }
 
         $password = $this->provisioning->revealJellyfinPassword($user);
@@ -999,6 +1031,34 @@ class MediaUserController extends Controller
             'username' => (string) $user->username,
             'password' => $password,
         ], !empty($result['success']) ? 200 : 422);
+    }
+
+    public function updateAccess(Request $request, string $uuid): Response
+    {
+        $user = $this->mediaUsers->findByUuid($uuid);
+        if ($user === null) {
+            return $this->json(['success' => false, 'message' => 'Usuario no encontrado'], 404);
+        }
+
+        $wantPlex = filter_var($request->input('plex', false), FILTER_VALIDATE_BOOLEAN);
+        $wantJellyfin = filter_var($request->input('jellyfin', false), FILTER_VALIDATE_BOOLEAN);
+        // Checkboxes / JSON: también aceptar "1"/"0"
+        if ($request->input('plex') === '1' || $request->input('plex') === 1) {
+            $wantPlex = true;
+        }
+        if ($request->input('jellyfin') === '1' || $request->input('jellyfin') === 1) {
+            $wantJellyfin = true;
+        }
+        if ($request->input('plex') === '0' || $request->input('plex') === 0) {
+            $wantPlex = false;
+        }
+        if ($request->input('jellyfin') === '0' || $request->input('jellyfin') === 0) {
+            $wantJellyfin = false;
+        }
+
+        $result = (new \App\Services\MediaUserAccessService())->setAccess($user, $wantPlex, $wantJellyfin);
+
+        return $this->json($result, !empty($result['success']) ? 200 : 422);
     }
 
     public function suspend(Request $request, string $uuid): Response

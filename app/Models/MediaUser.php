@@ -13,8 +13,11 @@ use Core\Model;
  * @property int $tenant_id
  * @property string $uuid
  * @property int|null $server_id
+ * @property int|null $jellyfin_server_id Servidor Jellyfin secundario (acceso dual con Plex)
  * @property string $username
  * @property string|null $password
+ * @property string|null $external_id
+ * @property string|null $jellyfin_external_id
  * @property string|null $jellyfin_password_encrypted
  * @property string $status
  * @property int|null $on_server 1 = aparece en la lista del servidor, 0 = ausente, null = aún no sincronizado

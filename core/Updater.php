@@ -50,6 +50,7 @@ final class Updater
         '025_session_kill_links_batch.sql' => ['column' => ['session_kill_links', 'batch_sessions']],
         '026_playback_sessions_subtitle.sql' => ['column' => ['playback_sessions', 'subtitle']],
         '027_playback_cut_logs.sql' => ['table' => 'playback_cut_logs'],
+        '028_media_user_dual_access.sql' => ['column' => ['media_users', 'jellyfin_server_id']],
     ];
 
     public function __construct()

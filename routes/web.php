@@ -230,6 +230,7 @@ $router->group(['middleware' => [AuthMiddleware::class]], function ($router) {
     $router->post('/media-users/{uuid}/sync-membership', [MediaUserController::class, 'syncMembership'], 'media_users.sync_membership', [CsrfMiddleware::class]);
     $router->post('/media-users/{uuid}/telegram', [MediaUserController::class, 'updateTelegram'], 'media_users.telegram', [CsrfMiddleware::class]);
     $router->post('/media-users/{uuid}/whatsapp', [MediaUserController::class, 'updateWhatsapp'], 'media_users.whatsapp', [CsrfMiddleware::class]);
+    $router->post('/media-users/{uuid}/access', [MediaUserController::class, 'updateAccess'], 'media_users.access', [CsrfMiddleware::class]);
     $router->post('/media-users/{uuid}/jellyfin-password/regenerate', [MediaUserController::class, 'regenerateJellyfinPassword'], 'media_users.jellyfin_password.regenerate', [CsrfMiddleware::class]);
     $router->post('/media-users/{uuid}/jellyfin-credentials/send', [MediaUserController::class, 'sendJellyfinCredentials'], 'media_users.jellyfin_credentials.send', [CsrfMiddleware::class]);
     $router->post('/media-users/{uuid}/stripe-checkout', [MediaUserController::class, 'stripeCheckout'], 'media_users.stripe_checkout', [CsrfMiddleware::class]);

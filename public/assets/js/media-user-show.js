@@ -601,6 +601,54 @@
         return data;
     }
 
+    document.getElementById('btnSaveAccess')?.addEventListener('click', async () => {
+        const plex = !!document.getElementById('accessPlex')?.checked;
+        const jellyfin = !!document.getElementById('accessJellyfin')?.checked;
+        if (!plex && !jellyfin) {
+            toast('Elige al menos Plex o Jellyfin');
+            return;
+        }
+        const btn = document.getElementById('btnSaveAccess');
+        const statusEl = document.getElementById('accessStatus');
+        const original = btn?.innerHTML;
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Guardando…';
+        }
+        try {
+            const data = await post(`/media-users/${uuid}/access`, { plex, jellyfin });
+            if (data.success === false || !data.__httpOk) {
+                throw new Error(data.message || data.error || 'Error');
+            }
+            if (statusEl) {
+                statusEl.classList.remove('d-none', 'alert-danger');
+                statusEl.classList.add('alert-success');
+                statusEl.textContent = data.message || 'Acceso actualizado';
+            }
+            if (data.state?.label) {
+                const label = document.getElementById('accessLabel');
+                if (label) label.textContent = data.state.label;
+            }
+            if (data.password) {
+                applyJellyfinCredentials(data.username, data.password, data.credentials_text || '');
+            }
+            toast(data.message || 'Acceso actualizado');
+            setTimeout(() => location.reload(), 700);
+        } catch (err) {
+            if (statusEl) {
+                statusEl.classList.remove('d-none', 'alert-success');
+                statusEl.classList.add('alert-danger');
+                statusEl.textContent = err.message || 'No se pudo guardar';
+            }
+            toast(err.message || 'No se pudo guardar el acceso');
+        } finally {
+            if (btn && original) {
+                btn.disabled = false;
+                btn.innerHTML = original;
+            }
+        }
+    });
+
     document.getElementById('btnRevealJellyfinPassword')?.addEventListener('click', () => {
         const input = document.getElementById('jellyfinPassword');
         if (!input) return;

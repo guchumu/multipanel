@@ -55,7 +55,7 @@ final class MediaUserManagementService
             'revoke' => $syncResult,
         ]);
 
-        $hasServer = (int) ($user->server_id ?? 0) > 0;
+        $hasServer = $this->userHasAnyServer($user);
 
         return [
             // Si hay servidor asociado, el éxito real depende de cortar el acceso allí.
@@ -90,7 +90,7 @@ final class MediaUserManagementService
             'server_sync' => $sync,
         ]);
 
-        $hasServer = (int) ($user->server_id ?? 0) > 0;
+        $hasServer = $this->userHasAnyServer($user);
 
         return [
             'success' => !$hasServer || $sync,
@@ -1126,6 +1126,13 @@ final class MediaUserManagementService
         return str_replace(array_keys($replacements), array_values($replacements), $template);
     }
 
+    private function userHasAnyServer(MediaUser $user): bool
+    {
+        $this->users->ensureDualAccessColumns();
+
+        return (int) ($user->server_id ?? 0) > 0 || (int) ($user->jellyfin_server_id ?? 0) > 0;
+    }
+
     private function syncServerAccess(MediaUser $user, bool $disable): bool
     {
         return (bool) ($this->syncServerAccessDetailed($user, $disable)['ok'] ?? false);
@@ -1136,45 +1143,95 @@ final class MediaUserManagementService
      */
     private function syncServerAccessDetailed(MediaUser $user, bool $disable): array
     {
-        if (!$user->server_id) {
+        $this->users->ensureDualAccessColumns();
+
+        $results = [];
+        $primary = !empty($user->server_id) ? Server::find((int) $user->server_id) : null;
+        $secondaryJelly = !empty($user->jellyfin_server_id)
+            ? Server::find((int) $user->jellyfin_server_id)
+            : null;
+
+        if ($primary === null && $secondaryJelly === null) {
             return ['ok' => false, 'message' => 'Usuario sin servidor asociado.'];
         }
 
-        $server = Server::find((int) $user->server_id);
-        if ($server === null) {
-            return ['ok' => false, 'message' => 'Servidor no encontrado en la base de datos.'];
-        }
-
-        if ($server->type === 'jellyfin') {
-            $externalId = trim((string) ($user->external_id ?? ''));
-            if ($externalId === '') {
-                return ['ok' => false, 'message' => 'Falta external_id de Jellyfin.'];
-            }
-            $service = new JellyfinService($server);
-            $ok = $disable ? $service->disableUser($externalId) : $service->enableUser($externalId);
-            $killed = 0;
-            if ($ok && $disable) {
-                $killed = $service->terminateSessionsForUser(
-                    (string) $user->username,
-                    (string) ($user->display_name ?? ''),
+        if ($primary !== null) {
+            if ($primary->type === 'jellyfin') {
+                $results[] = $this->syncJellyfinAccess(
+                    $user,
+                    $primary,
+                    trim((string) ($user->external_id ?? '')),
+                    $disable
                 );
+            } elseif ($primary->type === 'plex') {
+                $results[] = $disable
+                    ? $this->cutPlexAccess($user, $primary)
+                    : ['ok' => $this->restorePlexAccess($user, $primary), 'method' => 'plex_restore'];
+            } else {
+                $results[] = ['ok' => false, 'message' => 'Tipo de servidor no soportado.'];
             }
-
-            return [
-                'ok' => $ok,
-                'method' => $disable ? 'jellyfin_disable' : 'jellyfin_enable',
-                'sessions_killed' => $killed,
-                'message' => $ok ? null : 'Jellyfin rechazó desactivar/activar al usuario.',
-            ];
         }
 
-        if ($server->type === 'plex') {
-            return $disable
-                ? $this->cutPlexAccess($user, $server)
-                : ['ok' => $this->restorePlexAccess($user, $server), 'method' => 'plex_restore'];
+        // Jellyfin secundario (acceso dual con Plex).
+        if ($secondaryJelly !== null && $secondaryJelly->type === 'jellyfin') {
+            $results[] = $this->syncJellyfinAccess(
+                $user,
+                $secondaryJelly,
+                trim((string) ($user->jellyfin_external_id ?? '')),
+                $disable
+            );
         }
 
-        return ['ok' => false, 'message' => 'Tipo de servidor no soportado.'];
+        $ok = true;
+        $messages = [];
+        $methods = [];
+        $killed = 0;
+        foreach ($results as $r) {
+            if (empty($r['ok'])) {
+                $ok = false;
+            }
+            if (!empty($r['message'])) {
+                $messages[] = (string) $r['message'];
+            }
+            if (!empty($r['method'])) {
+                $methods[] = (string) $r['method'];
+            }
+            $killed += (int) ($r['sessions_killed'] ?? 0);
+        }
+
+        return [
+            'ok' => $ok,
+            'method' => implode('+', $methods) ?: null,
+            'sessions_killed' => $killed,
+            'message' => $messages !== [] ? implode(' · ', $messages) : null,
+            'parts' => $results,
+        ];
+    }
+
+    /**
+     * @return array{ok: bool, message?: string, method?: string, sessions_killed?: int}
+     */
+    private function syncJellyfinAccess(MediaUser $user, Server $server, string $externalId, bool $disable): array
+    {
+        if ($externalId === '') {
+            return ['ok' => false, 'message' => 'Falta external_id de Jellyfin.', 'method' => 'jellyfin_missing_id'];
+        }
+        $service = new JellyfinService($server);
+        $ok = $disable ? $service->disableUser($externalId) : $service->enableUser($externalId);
+        $killed = 0;
+        if ($ok && $disable) {
+            $killed = $service->terminateSessionsForUser(
+                (string) $user->username,
+                (string) ($user->display_name ?? ''),
+            );
+        }
+
+        return [
+            'ok' => $ok,
+            'method' => $disable ? 'jellyfin_disable' : 'jellyfin_enable',
+            'sessions_killed' => $killed,
+            'message' => $ok ? null : 'Jellyfin rechazó desactivar/activar al usuario.',
+        ];
     }
 
     /**

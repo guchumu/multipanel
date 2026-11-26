@@ -789,6 +789,55 @@ class MediaUserRepository
         $ensured = true;
     }
 
+    public function ensureDualAccessColumns(): void
+    {
+        static $ensured = false;
+        if ($ensured) {
+            return;
+        }
+
+        if (!$this->hasColumn('media_users', 'jellyfin_server_id')
+            || !$this->hasColumn('media_users', 'jellyfin_external_id')
+        ) {
+            try {
+                (new \Core\Updater())->runMigrations();
+            } catch (\Throwable) {
+            }
+        }
+
+        if (!$this->hasColumn('media_users', 'jellyfin_server_id')) {
+            try {
+                Database::getInstance()->pdo()->exec(
+                    'ALTER TABLE `media_users`
+                        ADD COLUMN `jellyfin_server_id` BIGINT UNSIGNED NULL DEFAULT NULL AFTER `server_id`,
+                        ADD KEY `idx_media_users_jellyfin_server` (`jellyfin_server_id`)'
+                );
+            } catch (\Throwable $e) {
+                if (!str_contains(strtolower($e->getMessage()), 'duplicate column')) {
+                    throw $e;
+                }
+            }
+            self::clearColumnCache();
+        }
+
+        if (!$this->hasColumn('media_users', 'jellyfin_external_id')) {
+            try {
+                Database::getInstance()->pdo()->exec(
+                    'ALTER TABLE `media_users`
+                        ADD COLUMN `jellyfin_external_id` VARCHAR(191) NULL DEFAULT NULL AFTER `external_id`,
+                        ADD KEY `idx_media_users_jellyfin_external` (`jellyfin_external_id`)'
+                );
+            } catch (\Throwable $e) {
+                if (!str_contains(strtolower($e->getMessage()), 'duplicate column')) {
+                    throw $e;
+                }
+            }
+            self::clearColumnCache();
+        }
+
+        $ensured = true;
+    }
+
     public function backfillMissingServerIds(int $tenantId): int
     {
         $db = Database::getInstance();

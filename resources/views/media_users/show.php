@@ -373,7 +373,59 @@ ob_start();
             </div>
             <button type="button" class="btn btn-sm btn-primary" id="btnSaveProfile"><i class="bi bi-save me-1"></i>Guardar datos</button>
 
-            <?php if (($serverType ?? null) === 'jellyfin'): ?>
+            <?php
+            $access = $accessState ?? [
+                'plex_enabled' => ($serverType ?? null) === 'plex',
+                'jellyfin_enabled' => !empty($hasJellyfinAccess) || ($serverType ?? null) === 'jellyfin',
+                'label' => '',
+                'plex_server' => null,
+                'jellyfin_server' => null,
+                'default_plex_id' => null,
+                'default_jellyfin_id' => null,
+            ];
+            ?>
+            <hr class="my-4">
+            <div id="serviceAccessCard">
+                <div class="section-title"><i class="bi bi-hdd-stack"></i>Acceso a servicios</div>
+                <p class="text-muted small mb-2">
+                    Elige <strong>Plex</strong>, <strong>Jellyfin</strong> o <strong>ambos</strong>. Misma ficha (caducidad, Telegram, cobros).
+                    Ahora: <span id="accessLabel" class="fw-semibold"><?= e((string) ($access['label'] ?? '')) ?></span>
+                </p>
+                <div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="accessPlex"
+                               <?= !empty($access['plex_enabled']) ? 'checked' : '' ?>
+                               <?= empty($access['default_plex_id']) && empty($access['plex_enabled']) ? 'disabled' : '' ?>>
+                        <label class="form-check-label" for="accessPlex">
+                            Plex
+                            <?php if (!empty($access['plex_server'])): ?>
+                                <span class="text-muted small">(<?= e($access['plex_server']->name) ?>)</span>
+                            <?php elseif (empty($access['default_plex_id'])): ?>
+                                <span class="text-danger small">(sin servidor por defecto)</span>
+                            <?php endif; ?>
+                        </label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="accessJellyfin"
+                               <?= !empty($access['jellyfin_enabled']) ? 'checked' : '' ?>
+                               <?= empty($access['default_jellyfin_id']) && empty($access['jellyfin_enabled']) ? 'disabled' : '' ?>>
+                        <label class="form-check-label" for="accessJellyfin">
+                            Jellyfin
+                            <?php if (!empty($access['jellyfin_server'])): ?>
+                                <span class="text-muted small">(<?= e($access['jellyfin_server']->name) ?>)</span>
+                            <?php elseif (empty($access['default_jellyfin_id'])): ?>
+                                <span class="text-danger small">(sin servidor por defecto)</span>
+                            <?php endif; ?>
+                        </label>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-primary" id="btnSaveAccess">
+                        <i class="bi bi-check2 me-1"></i>Guardar acceso
+                    </button>
+                </div>
+                <div id="accessStatus" class="alert d-none py-2 small mb-0" role="status"></div>
+            </div>
+
+            <?php if (!empty($hasJellyfinAccess) || ($serverType ?? null) === 'jellyfin'): ?>
             <hr class="my-4">
             <div id="jellyfinCredentialsCard">
                 <div class="section-title"><i class="bi bi-key"></i>Credenciales Jellyfin</div>
